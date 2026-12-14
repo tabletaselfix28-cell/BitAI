@@ -1,0 +1,20 @@
+IA WEB (Flask)
+==============
+Páginas:   /        pública, cualquiera pregunta
+           /admin   configuración: pide CÓDIGO + CONTRASEÑA para enseñarle
+
+Probar en tu PC:
+  pip install -r requirements.txt
+  python app.py            -> http://127.0.0.1:5000
+
+Subir a un servidor:
+  Comando de inicio:  gunicorn app:app --workers 1 --threads 8 --timeout 120
+  (1 solo worker, el auto-aprendizaje vive en la memoria del proceso)
+  Variables opcionales:
+    NOMBRE_IA=BitAI        nombre que se ve en la web
+    GEMINI_API_KEY=...     o ponla desde el panel
+    DATA_DIR=/ruta/disco   carpeta con DISCO PERSISTENTE (si no, el servidor puede borrar lo aprendido)
+    SECURE_COOKIES=1       actívalo cuando uses https
+
+Credenciales nuevas:  python app.py --nuevas-credenciales   (y reinicia)
+admin.json guarda solo los hashes, nunca la contraseña en claro.

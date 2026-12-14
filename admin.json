@@ -1,0 +1,5 @@
+{
+  "codigo_hash": "scrypt:32768:8:1$ahJwdKoWZbj7Sh1D$b06e92a33aac7bfb88912f4ca487e40bb6355eb7e9a308190d9c6c4e6062def4b3f7c94ab7197c01200cc42584d6ab0f4875f103fdef5c43500dd0d61002770b",
+  "clave_hash": "scrypt:32768:8:1$r3Yu9bdGAN6WZyfv$3487c0aa959027c83a7ea258ae452d2e7c13aefc7dccda8944b05b31cb79c306bf76f275ede2aef5122e2d4986fc7d11ccd2e40a35fe4a68f604095f9eff7fab",
+  "secret_key": "9ac091eb76ac89fca21fe53dbd9430f2a93a12665a614c7d20b41a7d7ca54ba4"
+}

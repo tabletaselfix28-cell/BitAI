@@ -5,23 +5,23 @@ PROBAR EN TU PC
   python app.py            -> http://127.0.0.1:5000
 
 ALWAYSDATA (resumen; pasos completos en el chat)
-  1. Sube esta carpeta a ~/bitai  y crea un virtualenv:
-       python -m venv ~/bitai-env
-       source ~/bitai-env/bin/activate
-       python -m pip install -r ~/bitai/requirements.txt
+  1. Sube esta carpeta a ~/BitAI  y crea un virtualenv:
+       python -m venv ~/BitAI-env
+       source ~/BitAI-env/bin/activate
+       python -m pip install -r ~/BitAI/requirements.txt
   2. Web > Sites > Add a site:
        Type: Python WSGI
-       Application path:  /home/TU_USUARIO/bitai/wsgi.py
-       Working directory: /home/TU_USUARIO/bitai
-       Virtualenv:        /home/TU_USUARIO/bitai-env
+       Application path:  /home/TU_USUARIO/BitAI/wsgi.py
+       Working directory: /home/TU_USUARIO/BitAI
+       Virtualenv:        /home/TU_USUARIO/BitAI-env
        Variables de entorno:
-         DATA_DIR=/home/TU_USUARIO/bitai-data
+         DATA_DIR=/home/TU_USUARIO/BitAI-data
          SIN_HILOS=1
          NOMBRE_IA=BitAI
          SECURE_COOKIES=1        (solo si el sitio abre con https)
          GEMINI_API_KEY=...      (opcional; también se pone desde /admin)
   3. Auto-aprendizaje: tarea programada con
-       cd /home/TU_USUARIO/bitai && DATA_DIR=/home/TU_USUARIO/bitai-data /home/TU_USUARIO/bitai-env/bin/python aprender_auto.py 2
+       cd /home/TU_USUARIO/BitAI && DATA_DIR=/home/TU_USUARIO/BitAI-data /home/TU_USUARIO/BitAI-env/bin/python aprender_auto.py 2
 
 CREDENCIALES NUEVAS:  python app.py --nuevas-credenciales   (y reinicia el sitio)
 admin.json guarda solo hashes, nunca la contraseña en claro.

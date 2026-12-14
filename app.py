@@ -298,6 +298,11 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:
 <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="accion" value="auto">
 <button class="l">{{ 'Apagar' if auto else 'Encender' }} auto-aprendizaje</button></form></div>
 
+<div class="c"><h2>🧹 Limpiar memoria de la web</h2>
+<p style="color:var(--mut);margin:0">Borra lo que scrapeó de internet (útil si aprendió basura). Lo enseñado por Gemini y por ti se conserva.</p>
+<form method="post" onsubmit="return confirm('¿Borrar todo lo aprendido de la web?')"><input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="accion" value="vaciar_web"><button class="r">Vaciar lo aprendido de la web</button></form></div>
+
 <div class="c"><h2>📚 Lo último que le enseñaron (Gemini / tú)</h2>
 {% for r in ensenado %}<div class="row"><div><b>{{ r[2] }}</b> <small>· {{ r[1] }}</small><br><small>{{ r[3] }}</small></div>
 <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="accion" value="borrar">
@@ -413,6 +418,9 @@ def admin():
                 estado["auto"] = core.AutoAprendizaje(cerebro)
                 estado["auto"].start()
                 flash("Auto-aprendizaje encendido ✔")
+        elif accion == "vaciar_web":
+            n = cerebro.kb.vaciar_web()
+            flash(f"Borré {n} fragmentos aprendidos de la web (lo de Gemini y lo tuyo se conserva).")
         elif accion == "borrar":
             try:
                 rid = int(f.get("id", ""))

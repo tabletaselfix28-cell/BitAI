@@ -73,7 +73,10 @@ el la los las un una unos unas de del al y o u en por para con sin sobre que es 
 cuales quien quienes cuando donde cuanto cuantos cuanta cuantas me te se su sus mi tu lo le les ya mas
 muy pero si no hay esta este esto estos estas eso esa ese cuentame dime explica explicame dame
 the a an of is are was were what who when where how why which to in on and or for with from by about tell me
+eres soy somos puedes puede podrias haces hacer hago quiero quieres saber sabes conoces favor hola gracias algo cosa cosas
+tengo tienes tiene tienen hablame habla busca buscar dime you your do does can please hello hi
 """.split())
+SHORT_OK = {"ia", "ai", "pc", "tv", "os", "ps", "js", "ui", "ux", "db", "ip"}
 
 
 # --------------------------------------------------------------------------- utilidades
@@ -107,7 +110,7 @@ def palabras_clave(texto):
     toks = re.findall(r"[a-z0-9]+", normalizar(texto))
     vistos, out = set(), []
     for t in toks:
-        if t in STOP or (len(t) < 3 and not t.isdigit()):
+        if t in STOP or (len(t) < 3 and t not in SHORT_OK and not any(c.isdigit() for c in t)):
             continue
         if t not in vistos:
             vistos.add(t)
@@ -177,14 +180,28 @@ class Conocimiento:
         res = []
         for texto, titulo, url, origen, score in filas:
             toks = set(re.findall(r"[a-z0-9]+", normalizar(texto)))
-            cob = sum(1 for k in kws if k in toks) / len(kws)
+            ttoks = set(re.findall(r"[a-z0-9]+", normalizar((titulo or "") + " " + (url or ""))))
+            hits = sum(1 for k in kws if k in toks)
             res.append({"texto": texto, "titulo": titulo, "url": url, "origen": origen,
-                        "bm25": score, "cobertura": cob})
-        # mejor cobertura primero; a igualdad, lo enseñado (gemini/manual) gana; luego bm25
+                        "bm25": score, "cobertura": hits / len(kws), "hits": hits,
+                        "titulo_hit": any(k in ttoks for k in kws)})
+        # mejor cobertura; luego palabra en el título; luego lo enseñado (gemini/manual); luego bm25
         res.sort(key=lambda r: (-r["cobertura"],
+                                0 if r["titulo_hit"] else 1,
                                 0 if r["origen"] in ("gemini", "manual") else 1,
                                 r["bm25"]))
         return res, kws
+
+    def vaciar_web(self):
+        """Borra lo scrapeado de la web (conserva lo enseñado por Gemini y por ti)."""
+        with self.lock:
+            filas = self.con.execute("SELECT texto FROM chunks WHERE origen='web'").fetchall()
+            for (t,) in filas:
+                self.con.execute("DELETE FROM vistos WHERE hash=?", (hashlib.sha1(t.encode("utf-8")).hexdigest(),))
+            self.con.execute("DELETE FROM chunks WHERE origen='web'")
+            self.con.execute("DELETE FROM paginas")
+            self.con.commit()
+        return len(filas)
 
     def stats(self):
         with self.lock:
@@ -354,6 +371,24 @@ class Cerebro:
         self.log = log
         self.kb = Conocimiento()
         self.rastreador = Rastreador(self.kb, self.cfg, log)
+        self.nombre = os.environ.get("NOMBRE_IA", "BitAI")
+
+    def _integrada(self, pregunta):
+        """Charla básica que NO debe buscarse en internet."""
+        n = re.sub(r"\s+", " ", normalizar(pregunta).strip(" ¿?¡!.,;:"))
+        if len(n) < 30 and re.match(r"^(hola|holi|buenas|hey|buenos dias|buenas tardes|buenas noches|que tal|saludos)\b", n):
+            return f"¡Hola! Soy {self.nombre}. Pregúntame lo que quieras: si no lo sé, lo busco en internet."
+        if re.search(r"\b(que|quien) (eres|sos)\b|como te llamas|cual es tu nombre|presentate|who are you|what are you", n):
+            return (f"Soy {self.nombre}, una IA que aprende sola. Guardo lo que sé en mi memoria; si no lo sé, "
+                    "lo busco en internet y, si sigo sin saberlo, le pregunto a Gemini y lo aprendo para la próxima vez.")
+        if re.search(r"que (puedes|sabes) hacer|para que sirves|como funcionas|en que me puedes ayudar|que haces", n):
+            return ("Puedo responder preguntas sobre muchos temas. Busco primero en lo que ya aprendí, luego en internet, "
+                    "y si aun así no lo sé, Gemini me enseña. Prueba con algo concreto, por ejemplo: «¿Qué es la Nintendo Wii?»")
+        if re.search(r"quien te (creo|hizo|programo|desarrollo)|quien es tu (creador|dueno)", n):
+            return "Soy un proyecto hecho en Python con memoria propia; mi administrador me va enseñando cosas nuevas."
+        if len(n) < 25 and re.match(r"^(gracias|muchas gracias|ok|vale|listo|perfecto|genial)\b", n):
+            return "¡De nada! Aquí sigo por si tienes otra pregunta."
+        return None
 
     def set_api_key(self, key):
         self.cfg["gemini_api_key"] = key.strip()
@@ -364,7 +399,11 @@ class Cerebro:
                                pregunta, "", "manual")
 
     def _confiable(self, res):
-        return bool(res) and res[0]["cobertura"] >= self.cfg.get("umbral_confianza", 0.6)
+        if not res:
+            return False
+        r = res[0]
+        # una coincidencia suelta en medio de un texto cualquiera NO cuenta como saber algo
+        return r["cobertura"] >= self.cfg.get("umbral_confianza", 0.6) and (r["hits"] >= 2 or r["titulo_hit"])
 
     def _componer(self, res, kws):
         mejor = res[0]
@@ -396,6 +435,12 @@ class Cerebro:
 
     def responder(self, pregunta, permitir_web=True, permitir_gemini=True):
         """Devuelve (respuesta, origen)."""
+        charla = self._integrada(pregunta)
+        if charla:
+            return charla, "integrado"
+        if not palabras_clave(pregunta):
+            return ("No entendí bien tu pregunta. ¿Puedes ser más específico? "
+                    "Por ejemplo: «¿Qué es la Nintendo Wii?»"), "sin búsqueda"
         # 1) memoria local
         res, kws = self.kb.buscar(pregunta)
         if self._confiable(res):

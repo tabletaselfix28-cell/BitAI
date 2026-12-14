@@ -309,10 +309,10 @@ class Rastreador:
             chunks.append(actual)
         return titulo, chunks[:40]
 
-    def aprender(self, consulta):
+    def aprender(self, consulta, max_paginas=None):
         """Scrapea la web sobre `consulta` y guarda. Devuelve cuántos fragmentos nuevos."""
         nuevos = 0
-        n = int(self.cfg.get("paginas_por_busqueda", 4))
+        n = int(max_paginas or self.cfg.get("paginas_por_busqueda", 4))
         horas = self.cfg.get("refrescar_pagina_horas", 24)
         for titulo, url in self.buscar_urls(consulta, n):
             if self.kb.pagina_reciente(url, horas):

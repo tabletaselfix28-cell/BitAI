@@ -20,8 +20,9 @@ ALWAYSDATA (resumen; pasos completos en el chat)
          NOMBRE_IA=BitAI
          SECURE_COOKIES=1        (solo si el sitio abre con https)
          GEMINI_API_KEY=...      (opcional; también se pone desde /admin)
-  3. Auto-aprendizaje: tarea programada con
-       cd /home/TU_USUARIO/BitAI && DATA_DIR=/home/TU_USUARIO/BitAI-data /home/TU_USUARIO/BitAI-env/bin/python aprender_auto.py 2
+  3. Auto-aprendizaje: se enciende con el botón del panel /admin. No necesita tarea programada:
+     aprende 1 tema cada N minutos (Ajustes) cuando el sitio recibe visitas o tienes /admin abierto.
+     (aprender_auto.py queda como opción extra para una tarea programada.)
 
 CREDENCIALES NUEVAS:  python app.py --nuevas-credenciales   (y reinicia el sitio)
 admin.json guarda solo hashes, nunca la contraseña en claro.

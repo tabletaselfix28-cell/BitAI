@@ -18,6 +18,7 @@ import hashlib
 import html
 import json
 import os
+import random
 import re
 import secrets
 import sys
@@ -100,6 +101,92 @@ def guardar_cfg():
     core.guardar_config(c)
 
 
+# --------------------------------------------------------------------------- auto-aprendizaje
+# No usa hilos: se dispara "al cerrar" cualquier visita a / o /admin (tras enviar la respuesta),
+# y cada 60 s mientras tengas el panel abierto. Una tabla `meta` coordina varios procesos.
+with cerebro.kb.lock:
+    cerebro.kb.con.execute("CREATE TABLE IF NOT EXISTS meta(clave TEXT PRIMARY KEY, valor TEXT)")
+    cerebro.kb.con.execute("INSERT OR IGNORE INTO meta VALUES ('auto_ultimo','0')")
+    cerebro.kb.con.execute("INSERT OR IGNORE INTO meta VALUES ('auto_tema','')")
+    cerebro.kb.con.commit()
+
+_cfg_mtime = [0.0]
+
+
+def refrescar_cfg():
+    """Si otro proceso cambió config.json, recargarlo (uWSGI puede tener varios procesos)."""
+    try:
+        m = os.path.getmtime(core.CONFIG_PATH)
+    except OSError:
+        return
+    if m != _cfg_mtime[0]:
+        _cfg_mtime[0] = m
+        cerebro.cfg.update(core.cargar_config())
+
+
+def meta_get(clave):
+    with cerebro.kb.lock:
+        r = cerebro.kb.con.execute("SELECT valor FROM meta WHERE clave=?", (clave,)).fetchone()
+    return r[0] if r else ""
+
+
+def meta_set(clave, valor):
+    with cerebro.kb.lock:
+        cerebro.kb.con.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (clave, str(valor)))
+        cerebro.kb.con.commit()
+
+
+def intervalo_auto():
+    return min(1440, max(5, int(cerebro.cfg.get("intervalo_auto_min", 30)))) * 60
+
+
+def auto_paso(forzar=False):
+    """Una pasada: aprende 1 tema si toca (o siempre, si forzar). Devuelve el tema o None."""
+    try:
+        refrescar_cfg()
+        cfg = cerebro.cfg
+        if not forzar and not cfg.get("auto_activo"):
+            return None
+        temas = cfg.get("temas_auto") or []
+        if not temas:
+            return None
+        ahora = time.time()
+        limite = ahora if forzar else ahora - intervalo_auto()
+        with cerebro.kb.lock:  # "reclamar" el turno: solo un proceso gana
+            cur = cerebro.kb.con.execute(
+                "UPDATE meta SET valor=? WHERE clave='auto_ultimo' AND CAST(valor AS REAL) <= ?",
+                (str(ahora), limite))
+            cerebro.kb.con.commit()
+        if cur.rowcount != 1:
+            return None
+        tema = random.choice(temas)
+        meta_set("auto_tema", tema)
+        log(f"[auto] aprendiendo sobre: {tema}")
+        cerebro.rastreador.aprender(tema, max_paginas=2)
+        return tema
+    except Exception as e:
+        log(f"[auto] error: {e}")
+        return None
+
+
+def estado_auto():
+    ult = float(meta_get("auto_ultimo") or 0)
+    return {
+        "activo": bool(cerebro.cfg.get("auto_activo")),
+        "tema": meta_get("auto_tema"),
+        "hace_min": round((time.time() - ult) / 60) if ult else None,
+        "proxima_min": max(0, round((ult + intervalo_auto() - time.time()) / 60)) if ult else 0,
+    }
+
+
+if not SIN_HILOS:  # si el hosting permite hilos, además corre solo cada minuto
+    def _bucle():
+        while True:
+            time.sleep(60)
+            auto_paso()
+    threading.Thread(target=_bucle, daemon=True).start()
+
+
 # --------------------------------------------------------------------------- límites
 _hits = collections.defaultdict(collections.deque)
 _fallos = collections.defaultdict(collections.deque)
@@ -122,6 +209,13 @@ def bloqueado_login(ip):
     while d and d[0] < t - 600:
         d.popleft()
     return len(d) >= 5
+
+
+@app.after_request
+def disparar_auto(r):
+    if (request.method == "GET" and (request.path == "/" or request.path.startswith("/admin"))) or request.path == "/admin/ping":
+        r.call_on_close(auto_paso)  # se ejecuta DESPUÉS de enviar la respuesta
+    return r
 
 
 @app.after_request
@@ -295,8 +389,23 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:
 <label>Temas del auto-aprendizaje (uno por línea)</label>
 <textarea name="temas">{{ cfg.get('temas_auto', [])|join('\\n') }}</textarea>
 <button>Guardar ajustes</button></form>
+<p id="estado-auto" style="color:var(--mut);margin:14px 0 0;font-size:13px">
+{% if au.activo %}🟢 ON · último tema: {{ au.tema or '—' }}{% if au.hace_min is not none %} (hace {{ au.hace_min }} min){% endif %} · próxima pasada en ~{{ au.proxima_min }} min
+{% else %}⚪ OFF{% endif %}</p>
+<div style="display:flex;gap:8px;flex-wrap:wrap">
 <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="accion" value="auto">
-<button class="l">{{ 'Apagar' if auto else 'Encender' }} auto-aprendizaje</button></form></div>
+<button class="{{ 'r' if au.activo else '' }}">{{ 'Apagar' if au.activo else 'Encender' }} auto-aprendizaje</button></form>
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="accion" value="auto_ahora">
+<button class="l">Aprender un tema ahora</button></form></div></div>
+<script>
+{% if au.activo %}
+setInterval(function(){ fetch("/admin/ping",{method:"POST",headers:{"X-CSRF":"{{ csrf }}"}})
+ .then(function(r){return r.json()}).then(function(j){
+  var e=document.getElementById("estado-auto"); if(!e||!j.activo)return;
+  e.textContent="🟢 ON · último tema: "+(j.tema||"—")+(j.hace_min!==null?" (hace "+j.hace_min+" min)":"")+" · próxima pasada en ~"+j.proxima_min+" min";
+ }).catch(function(){}); }, 60000);
+{% endif %}
+</script>
 
 <div class="c"><h2>🧹 Limpiar memoria de la web</h2>
 <p style="color:var(--mut);margin:0">Borra lo que scrapeó de internet (útil si aprendió basura). Lo enseñado por Gemini y por ti se conserva.</p>
@@ -321,6 +430,14 @@ def csrf_token():
 
 def csrf_ok():
     return secrets.compare_digest(request.form.get("csrf", ""), session.get("csrf", "x"))
+
+
+@app.post("/admin/ping")
+def admin_ping():
+    ok = session.get("admin") and secrets.compare_digest(request.headers.get("X-CSRF", ""), session.get("csrf", "x"))
+    if not ok:
+        return jsonify(error="no autorizado"), 403
+    return jsonify(estado_auto())  # además, al cerrar esta respuesta se dispara auto_paso()
 
 
 @app.route("/admin/login", methods=["GET", "POST"])
@@ -408,16 +525,16 @@ def admin():
             guardar_cfg()
             flash("Ajustes guardados ✔")
         elif accion == "auto":
-            if SIN_HILOS:
-                flash("En este hosting el auto-aprendizaje se hace con una tarea programada (aprender_auto.py), no con este botón.")
-            elif estado["auto"]:
-                estado["auto"].parar.set()
-                estado["auto"] = None
-                flash("Auto-aprendizaje apagado.")
+            cerebro.cfg["auto_activo"] = not cerebro.cfg.get("auto_activo", False)
+            guardar_cfg()
+            if cerebro.cfg["auto_activo"]:
+                flash(f"Auto-aprendizaje encendido ✔ Aprenderá un tema cada {intervalo_auto() // 60} min "
+                      "mientras el sitio reciba visitas o tengas este panel abierto.")
             else:
-                estado["auto"] = core.AutoAprendizaje(cerebro)
-                estado["auto"].start()
-                flash("Auto-aprendizaje encendido ✔")
+                flash("Auto-aprendizaje apagado.")
+        elif accion == "auto_ahora":
+            t = auto_paso(forzar=True)
+            flash(f"Aprendí sobre «{t}» ✔" if t else "No hay temas en la lista (agrégalos en Ajustes).")
         elif accion == "vaciar_web":
             n = cerebro.kb.vaciar_web()
             flash(f"Borré {n} fragmentos aprendidos de la web (lo de Gemini y lo tuyo se conserva).")
@@ -446,7 +563,7 @@ def admin():
     key = cerebro.cfg.get("gemini_api_key", "")
     return render_template_string(
         PANEL, nombre=NOMBRE, csrf=csrf_token(), mensajes=get_flashed_messages(), st=st,
-        auto=bool(estado["auto"]), cfg=cerebro.cfg, ensenado=ensenado,
+        auto=bool(cerebro.cfg.get("auto_activo")), au=estado_auto(), cfg=cerebro.cfg, ensenado=ensenado,
         keyfin=key[-4:] if key else "", logs="\n".join(list(LOGS)[-60:]) or "(vacío)")
 
 

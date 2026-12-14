@@ -404,7 +404,7 @@ def admin():
             except ValueError:
                 pass
             temas = [t.strip()[:80] for t in f.get("temas", "").splitlines() if t.strip()]
-            cfg["temas_auto"] = temas[:30]
+            cfg["temas_auto"] = temas[:600]
             guardar_cfg()
             flash("Ajustes guardados ✔")
         elif accion == "auto":

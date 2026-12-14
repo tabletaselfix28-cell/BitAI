@@ -1,20 +1,27 @@
-IA WEB (Flask)
-==============
-Páginas:   /        pública, cualquiera pregunta
-           /admin   configuración: pide CÓDIGO + CONTRASEÑA para enseñarle
+BitAI (Flask)  -  páginas:  /  pública   |   /admin  configuración (código + contraseña)
 
-Probar en tu PC:
+PROBAR EN TU PC
   pip install -r requirements.txt
   python app.py            -> http://127.0.0.1:5000
 
-Subir a un servidor:
-  Comando de inicio:  gunicorn app:app --workers 1 --threads 8 --timeout 120
-  (1 solo worker, el auto-aprendizaje vive en la memoria del proceso)
-  Variables opcionales:
-    NOMBRE_IA=BitAI        nombre que se ve en la web
-    GEMINI_API_KEY=...     o ponla desde el panel
-    DATA_DIR=/ruta/disco   carpeta con DISCO PERSISTENTE (si no, el servidor puede borrar lo aprendido)
-    SECURE_COOKIES=1       actívalo cuando uses https
+ALWAYSDATA (resumen; pasos completos en el chat)
+  1. Sube esta carpeta a ~/bitai  y crea un virtualenv:
+       python -m venv ~/bitai-env
+       source ~/bitai-env/bin/activate
+       python -m pip install -r ~/bitai/requirements.txt
+  2. Web > Sites > Add a site:
+       Type: Python WSGI
+       Application path:  /home/TU_USUARIO/bitai/wsgi.py
+       Working directory: /home/TU_USUARIO/bitai
+       Virtualenv:        /home/TU_USUARIO/bitai-env
+       Variables de entorno:
+         DATA_DIR=/home/TU_USUARIO/bitai-data
+         SIN_HILOS=1
+         NOMBRE_IA=BitAI
+         SECURE_COOKIES=1        (solo si el sitio abre con https)
+         GEMINI_API_KEY=...      (opcional; también se pone desde /admin)
+  3. Auto-aprendizaje: tarea programada con
+       cd /home/TU_USUARIO/bitai && DATA_DIR=/home/TU_USUARIO/bitai-data /home/TU_USUARIO/bitai-env/bin/python aprender_auto.py 2
 
-Credenciales nuevas:  python app.py --nuevas-credenciales   (y reinicia)
-admin.json guarda solo los hashes, nunca la contraseña en claro.
+CREDENCIALES NUEVAS:  python app.py --nuevas-credenciales   (y reinicia el sitio)
+admin.json guarda solo hashes, nunca la contraseña en claro.

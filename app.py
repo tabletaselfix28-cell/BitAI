@@ -11,7 +11,7 @@ Producción: gunicorn app:app --workers 1 --threads 8 --timeout 120
             (¡1 solo worker! el auto-aprendizaje vive en memoria del proceso)
 
 Credenciales nuevas:  python app.py --nuevas-credenciales
-Variables opcionales: NOMBRE_IA, GEMINI_API_KEY, DATA_DIR, SECURE_COOKIES=1
+Variables opcionales: NOMBRE_IA, GEMINI_API_KEY, DATA_DIR, SECURE_COOKIES=1, SIN_HILOS=1 (alwaysdata/uWSGI)
 """
 import collections
 import hashlib
@@ -33,6 +33,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import ia_siempre_datos as core
 
 NOMBRE = os.environ.get("NOMBRE_IA", "BitAI")
+SIN_HILOS = os.environ.get("SIN_HILOS") == "1"
 ADMIN_PATH = os.environ.get("ADMIN_FILE", os.path.join(core.BASE, "admin.json"))
 
 
@@ -373,8 +374,12 @@ def admin():
         elif accion == "aprender":
             tema = f.get("tema", "").strip()[:120]
             if tema:
-                threading.Thread(target=cerebro.rastreador.aprender, args=(tema,), daemon=True).start()
-                flash(f"Investigando «{tema}» en segundo plano. Mira el registro en unos segundos.")
+                if SIN_HILOS:  # hosting tipo uWSGI: sin hilos en segundo plano, se hace en el momento
+                    n = cerebro.rastreador.aprender(tema)
+                    flash(f"Investigué «{tema}»: {n} fragmentos nuevos ✔")
+                else:
+                    threading.Thread(target=cerebro.rastreador.aprender, args=(tema,), daemon=True).start()
+                    flash(f"Investigando «{tema}» en segundo plano. Mira el registro en unos segundos.")
         elif accion == "api_key":
             k = f.get("key", "").strip()
             if k:
@@ -398,7 +403,9 @@ def admin():
             guardar_cfg()
             flash("Ajustes guardados ✔")
         elif accion == "auto":
-            if estado["auto"]:
+            if SIN_HILOS:
+                flash("En este hosting el auto-aprendizaje se hace con una tarea programada (aprender_auto.py), no con este botón.")
+            elif estado["auto"]:
                 estado["auto"].parar.set()
                 estado["auto"] = None
                 flash("Auto-aprendizaje apagado.")

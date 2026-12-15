@@ -24,5 +24,11 @@ ALWAYSDATA (resumen; pasos completos en el chat)
      aprende 1 tema cada N minutos (Ajustes) cuando el sitio recibe visitas o tienes /admin abierto.
      (aprender_auto.py queda como opción extra para una tarea programada.)
 
+APRENDIZAJE MASIVO CON GOOGLE COLAB
+  1. Abre BitAI_Colab.ipynb en colab.research.google.com, ejecuta las celdas 1-3 y pulsa el botón verde.
+  2. Descarga el .db (o cópialo a Drive) y súbelo por SFTP, p. ej. a ~/aporte.db
+  3. Por SSH:  cd ~/BitAI && DATA_DIR=/home/TU_USUARIO/BitAI-data python fusionar_db.py ~/aporte.db
+     (suma lo nuevo SIN borrar lo que BitAI ya aprendió)
+
 CREDENCIALES NUEVAS:  python app.py --nuevas-credenciales   (y reinicia el sitio)
 admin.json guarda solo hashes, nunca la contraseña en claro.

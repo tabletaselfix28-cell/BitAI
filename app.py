@@ -245,7 +245,7 @@ header h1{margin:0;font-size:20px}header span{color:var(--mut);font-size:13px}
 #chat{flex:1;overflow:auto;padding:20px;max-width:820px;width:100%;margin:0 auto}
 .m{margin:0 0 16px;padding:12px 14px;border-radius:12px;background:var(--card);border:1px solid var(--line);white-space:pre-wrap;word-wrap:break-word}
 .m.tu{background:#1d2740;border-color:#2c3a5e;margin-left:14%}
-.m a{color:var(--acc)}.o{display:block;margin-top:8px;font-size:12px;color:var(--mut)}
+.m a{color:var(--acc)}pre{background:#0a0d12;border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto;margin:8px 0;white-space:pre;font-size:13px}.o{display:block;margin-top:8px;font-size:12px;color:var(--mut)}
 form{display:flex;gap:8px;padding:14px 20px;border-top:1px solid var(--line);max-width:820px;width:100%;margin:0 auto}
 input{flex:1;padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--txt);font:inherit}
 button{padding:0 20px;border:0;border-radius:10px;background:var(--acc);color:#0b1020;font-weight:600;cursor:pointer}
@@ -261,7 +261,11 @@ const chat=document.getElementById("chat"),f=document.getElementById("f"),q=docu
 function pintar(el,texto){const re=/(https?:\\/\\/[^\\s,]+)/g;texto.split(re).forEach(p=>{
  if(/^https?:\\/\\//.test(p)){const a=document.createElement("a");a.href=p;a.textContent=p;a.target="_blank";a.rel="noopener noreferrer nofollow";el.appendChild(a);}
  else el.appendChild(document.createTextNode(p));});}
-function burbuja(texto,cls,origen){const d=document.createElement("div");d.className="m "+(cls||"");pintar(d,texto);
+function render(el,texto){texto.split("```").forEach((p,i)=>{
+ if(i%2===1){const nl=p.indexOf("\n");const pre=document.createElement("pre");const code=document.createElement("code");
+  code.textContent=(nl>=0?p.slice(nl+1):p).replace(/\n$/,"");pre.appendChild(code);el.appendChild(pre);}
+ else if(p){const sp=document.createElement("span");pintar(sp,p);el.appendChild(sp);}});}
+function burbuja(texto,cls,origen){const d=document.createElement("div");d.className="m "+(cls||"");render(d,texto);
  if(origen){const s=document.createElement("span");s.className="o";s.textContent="origen: "+origen;d.appendChild(s);}
  chat.appendChild(d);chat.scrollTop=chat.scrollHeight;return d;}
 f.addEventListener("submit",async e=>{e.preventDefault();const t=q.value.trim();if(!t)return;
@@ -350,6 +354,8 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:
  <div class="c s"><b>{{ st.web }}</b><span>de la web</span></div>
  <div class="c s"><b>{{ st.gemini }}</b><span>enseñados por Gemini</span></div>
  <div class="c s"><b>{{ st.manual }}</b><span>enseñados por ti</span></div>
+ <div class="c s"><b>{{ st.wiki }}</b><span>de Wikipedia</span></div>
+ <div class="c s"><b>{{ st.docs + st.codigo }}</b><span>programación (docs y código)</span></div>
  <div class="c s"><b>{{ 'ON' if auto else 'OFF' }}</b><span>auto-aprendizaje</span></div>
 </div>
 

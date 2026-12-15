@@ -333,14 +333,21 @@ class Rastreador:
 
 
 # --------------------------------------------------------------------------- Gemini
-def preguntar_gemini(pregunta, cfg):
+SISTEMA_CODIGO = (
+    "Eres un asistente experto en programación. Responde en el idioma de la pregunta. Entrega código completo, "
+    "correcto y listo para ejecutar dentro de un bloque ```lenguaje```, con comentarios breves, y después una "
+    "explicación de máximo 5 líneas. No inventes funciones ni librerías que no existan. Si falta información, "
+    "asume lo más razonable y dilo en una línea.")
+
+
+def preguntar_gemini(pregunta, cfg, sistema=None):
     key = cfg.get("gemini_api_key", "").strip()
     if not key:
         raise RuntimeError("No hay API key de Gemini (variable GEMINI_API_KEY, config.json o botón 'API key').")
     modelo = cfg.get("gemini_model", "gemini-2.5-flash")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent"
     cuerpo = {
-        "systemInstruction": {"parts": [{"text":
+        "systemInstruction": {"parts": [{"text": sistema or
             "Eres el maestro de una IA que está aprendiendo. Responde en el idioma de la pregunta, "
             "de forma clara, factual y concisa (máximo 6 oraciones). Si no estás seguro, dilo."}]},
         "contents": [{"role": "user", "parts": [{"text": pregunta}]}],
@@ -390,6 +397,29 @@ class Cerebro:
             return "¡De nada! Aquí sigo por si tienes otra pregunta."
         return None
 
+    _VERBOS_CODIGO = (r"\b(escribe|escribeme|genera|generame|crea|creame|haz|hazme|dame|programa|programame|"
+                      r"implementa|codifica|necesito|quiero|ayudame|como (hago|puedo|se hace)|write|create|make|"
+                      r"generate|how (do i|to))\b")
+    _TEMAS_CODIGO = (r"(codigo|script|funcion|programa|algoritmo|snippet|bucle|consulta sql|query|endpoint|"
+                     r"regex|expresion regular|api rest|en python|en javascript|en js|en c#|en csharp|en c\+\+|"
+                     r"en java|en php|en sql|en html|en css|en rust|en go|en bash|en typescript|in python|"
+                     r"in javascript|in c#)")
+
+    def _es_pedido_codigo(self, pregunta):
+        n = normalizar(pregunta)
+        return bool(re.search(self._VERBOS_CODIGO, n)) and bool(re.search(self._TEMAS_CODIGO, n))
+
+    def generar_codigo(self, pregunta):
+        """Gemini escribe el código usando como referencia lo que BitAI ya aprendió de páginas de programación."""
+        res, _ = self.kb.buscar(pregunta, limite=12)
+        refs = [f"[{r['titulo']}] {r['texto'][:900]}" for r in res
+                if r["origen"] in ("codigo", "docs") and (r["cobertura"] >= 0.3 or r["titulo_hit"])][:4]
+        prompt = pregunta
+        if refs:
+            prompt += ("\n\nReferencias de mi base de conocimiento (úsalas solo si ayudan):\n"
+                       + "\n---\n".join(refs))
+        return preguntar_gemini(prompt, self.cfg, sistema=SISTEMA_CODIGO)
+
     def set_api_key(self, key):
         self.cfg["gemini_api_key"] = key.strip()
         guardar_config(self.cfg)
@@ -410,9 +440,13 @@ class Cerebro:
         if mejor["origen"] in ("gemini", "manual"):
             m = re.search(r"Respuesta:\s*(.*)", mejor["texto"], re.S)
             return (m.group(1).strip() if m else mejor["texto"]), f"memoria ({mejor['origen']})"
+        if mejor["origen"] == "codigo":
+            fuente = f"\n\nFuente: {mejor['url']}" if mejor.get("url") else ""
+            return mejor["texto"][:2500] + fuente, "memoria (código)"
+        etq = "Wikipedia (guardada)" if mejor["origen"] == "wiki" else "web (guardada)"
         frases = []
         for r in res[:3]:
-            if r["origen"] != "web":
+            if r["origen"] not in ("web", "wiki", "docs"):
                 continue
             for f in re.split(r"(?<=[.!?])\s+", r["texto"]):
                 toks = set(re.findall(r"[a-z0-9]+", normalizar(f)))
@@ -426,12 +460,16 @@ class Cerebro:
                 vistas.add(f)
                 elegidas.append((f, u))
         if not elegidas:
-            return mejor["texto"][:500], "web (guardada)"
+            return mejor["texto"][:500], etq
         fuentes = []
         for _, u in elegidas:
             if u not in fuentes:
                 fuentes.append(u)
-        return " ".join(f for f, _ in elegidas) + "\n\nFuentes: " + ", ".join(fuentes), "web (guardada)"
+        texto = " ".join(f for f, _ in elegidas) + "\n\nFuentes: " + ", ".join(fuentes)
+        extra = next((r for r in res if r["origen"] == "codigo" and r["url"] in fuentes), None)
+        if extra:  # si la misma página tiene un ejemplo de código, se adjunta
+            texto += "\n\nEjemplo de código:\n" + extra["texto"][:1500]
+        return texto, etq
 
     def responder(self, pregunta, permitir_web=True, permitir_gemini=True):
         """Devuelve (respuesta, origen)."""
@@ -441,6 +479,13 @@ class Cerebro:
         if not palabras_clave(pregunta):
             return ("No entendí bien tu pregunta. ¿Puedes ser más específico? "
                     "Por ejemplo: «¿Qué es la Nintendo Wii?»"), "sin búsqueda"
+        if self._es_pedido_codigo(pregunta):
+            if not permitir_gemini:
+                return "La generación de código está desactivada por ahora.", "desactivado"
+            try:
+                return self.generar_codigo(pregunta), "Gemini (código)"
+            except Exception as e:
+                return f"No pude generar el código: {e}", "error"
         # 1) memoria local
         res, kws = self.kb.buscar(pregunta)
         if self._confiable(res):
